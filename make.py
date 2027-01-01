@@ -3,7 +3,7 @@ import xml.etree.ElementTree as ET
 from PIL import Image, ImageDraw, ImageFont
 import edge_tts
 
-W, H, FPS = 720, 1280, 24
+W, H, FPS = 720, 1280, 30
 VOICES = ["vi-VN-HoaiMyNeural", "vi-VN-NamMinhNeural"]
 FONT = "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf"
 EMOJI = "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf"
@@ -27,7 +27,7 @@ Từ các xu hướng hôm nay bên dưới, chọn 1 chủ đề. Bỏ qua chí
 đời tư cá nhân. Nếu không đủ, dùng mẹo đời sống đúng mùa. Chỉ nêu sự kiện có trong tiêu đề tin, không bịa số liệu.
 shot canh là cận cảnh hai tay cầm đồ vật, dùng xen kẽ; đổi pose và bối cảnh hợp lời đọc.
 Mỗi video 10-12 cảnh, tổng lời đọc 200-230 từ (khoảng 60 giây).
-Câu đầu tiên dưới 12 từ, đánh trúng nỗi phiền quen thuộc hoặc gây tò mò, không chào hỏi. Mỗi câu ngắn, như đang nói chuyện. Giữa video có một cú bất ngờ, câu cuối là một câu hỏi để người xem bình luận.\nViết thành hội thoại giữa 2-3 nhân vật (nam, nu, ba là bà, be là em bé): nguoi là người nói, text là lời của người đó, cung là người đang nghe và đối đáp. Xưng hô tự nhiên.\nKhi nhắc vật, cây, món ăn, con vật cụ thể: anh_thuc là tên bài Wikipedia tiếng Anh hoặc tên khoa học (rau diếp cá: Houttuynia cordata), ten_anh là tên tiếng Việt. Cảnh khác để trống.\nLời thoại giàu cảm xúc như người thật: dùng thán từ (Ôi trời!, Hả?, Trời đất ơi!), dấu ! ? và ba chấm. cam_xuc đúng với câu nói, đổi liên tục, có ít nhất một cảnh wow và một cảnh bực mình hài hước, không nói tục.\nTrả về JSON: [{"topic":"","title":"","hashtags":"","scenes":[{"text":"1-2 câu ngắn","emoji":["1 đồ vật minh hoạ"],"bg":"phongtam|bep|phongngu|ngoaitroi|toasang","shot":"nhanvat|canh","pose":"noi|vui|nghi|cam|buon","mood":"vui|buon|soc|thuong","nguoi":"nam|nu|ba|be","cung":["nhân vật khác trong cảnh"],"phan_ung":"vui|buon|soc|thuong","tuong_tac":"noi|dua_do|dap_tay","anh_thuc":"","ten_anh":"","cam_xuc":"vui|wow|tucgian|buon|lo|thitham|thuong"}]}]
+Câu đầu tiên dưới 12 từ, đánh trúng nỗi phiền quen thuộc hoặc gây tò mò, không chào hỏi. Mỗi câu ngắn, như đang nói chuyện. Giữa video có một cú bất ngờ, câu cuối là một câu hỏi để người xem bình luận.\nViết thành hội thoại giữa 2-3 nhân vật (nam, nu, ba là bà, be là em bé): nguoi là người nói, text là lời của người đó, cung là người đang nghe và đối đáp. Xưng hô tự nhiên.\nKhi nhắc vật, cây, món ăn, con vật cụ thể: anh_thuc là tên bài Wikipedia tiếng Anh hoặc tên khoa học (rau diếp cá: Houttuynia cordata), ten_anh là tên tiếng Việt. Cảnh khác để trống.\nLời thoại giàu cảm xúc như người thật: dùng thán từ (Ôi trời!, Hả?, Trời đất ơi!), dấu ! ? và ba chấm. cam_xuc đúng với câu nói, đổi liên tục, có ít nhất một cảnh wow và một cảnh bực mình hài hước, không nói tục.\nTrả về JSON: [{"topic":"","title":"","hashtags":"","scenes":[{"text":"1-2 câu ngắn","emoji":["1 đồ vật minh hoạ"],"bg":"phongtam|bep|phongngu|phongkhach|ngoaitroi|cho|toasang","shot":"nhanvat|canh","pose":"noi|vui|nghi|cam|buon","mood":"vui|buon|soc|thuong","nguoi":"nam|nu|ba|be","cung":["nhân vật khác trong cảnh"],"phan_ung":"vui|buon|soc|thuong","tuong_tac":"noi|dua_do|dap_tay","anh_thuc":"","ten_anh":"","cam_xuc":"vui|wow|tucgian|buon|lo|thitham|thuong"}]}]
 
 XU HƯỚNG:
 """ + "\n".join(topics)
@@ -65,7 +65,7 @@ def layer(sc, icon, who, mouth, blink, phase):
     im = Image.new("RGBA", (1440, 2560))
     d = ImageDraw.Draw(im)
     if sc.get("shot") == "canh":
-        y = 30 * phase
+        y = int(30 * phase)
         for x, e in ((250, 60), (1190, 1380)):
             limb(d, [(e, 2600), (x + (150 if x < 720 else -150), 1750 + y)], SKIN, 230)
         big = icon.resize((850, max(1, 850 * icon.height // icon.width)), Image.LANCZOS)
@@ -108,14 +108,14 @@ def render(scene, voice, out):
     words = scene["text"].split()
     chunks = [" ".join(words[i:i+5]) for i in range(0, len(words), 5)]
     total = sum(map(len, chunks))
-    icon = scene.get("img") or emoji_img((scene.get("emoji") or ["💡"])[0])
+    icon = sticker(scene.get("img") or emoji_img((scene.get("emoji") or ["💡"])[0]))
     who = scene["nguoi"]
     hands = scene.get("shot") == "canh" and not pic
     cache = {}
     bg = Image.new("RGB", (1440, 2560))
     scene_bg(ImageDraw.Draw(bg), scene.get("bg", "phongtam"), "#f7e6cf")
     bg = bg.resize((W, H), Image.LANCZOS)
-    side = random.choice([-1, 1])
+    side = random.choice([-1, 1]) if scene.get("vao", True) else 0
     font = ImageFont.truetype(FONT, 52)
     ff = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}",
         "-r", str(FPS), "-i", "-", "-i", mp3, "-af", "apad", "-t", f"{dur:.3f}", "-c:v", "libx264",
@@ -123,22 +123,30 @@ def render(scene, voice, out):
         stdin=subprocess.PIPE)
     for n in range(int(dur * FPS) + 1):
         t = n / FPS
-        key = (int(t * 7) % 2 == 0 and t < dur - 0.3, t % 3 > 2.85, int(t * 1.6) % 2)
-        if key not in cache:
-            cache[key] = layer(scene, icon, who, *key) if hands else group(scene, *key, bool(pic))
+        key = ((0, 1, 2, 1)[int(t * 10) % 4] if t < dur - 0.3 else 0, t % 3 > 2.85, round((math.sin(t * 3.2) + 1) * 2.5) / 5)
+        if hands:
+            if key not in cache:
+                cache[key] = layer(scene, icon, who, key[0], key[1], key[2])
+            fg = cache[key]
+        else:
+            fg = group(scene, *key, bool(pic), t, cache)
         frame = bg.copy()
         dx = int(max(0, 1 - t / 0.35) ** 3 * W * side)
-        frame.paste(cache[key], (dx, int(math.sin(t * 4) * 7)), cache[key])
+        frame.paste(fg, (dx, round(math.sin(t * 2.5) * 5)), fg)
         if pic:
             card(frame, pic, scene.get("ten_anh") or scene["anh_thuc"], FONT)
         elif not hands:
             people, xs = cast(scene), spots(scene)
             at = xs[people.index(who)] if who in people else 360
             size, y = 160, 340
+            at = {1: 600, 2: 360}.get(len(people), at)
             if scene.get("tuong_tac") == "dua_do" and len(people) > 1:
                 to = xs[(people.index(who) + 1) % len(people)] if who in people else xs[-1]
                 at, y = at + (to - at) * min(1, t / dur * 1.6), 880
-            prop = icon.resize((size, max(1, size * icon.height // icon.width)))
+            p = min(1, t / 0.4) - 1
+            size = max(8, int(size * (1 + 2.7 * p ** 3 + 1.7 * p ** 2)))
+            y += int(math.sin(t * 3) * 10)
+            prop = icon.resize((size, max(1, size * icon.height // icon.width)), Image.LANCZOS)
             frame.paste(prop, (int(max(0, min(720 - size, at - size / 2))), y), prop)
         d = ImageDraw.Draw(frame)
         mood = scene.get("mood")
@@ -194,7 +202,7 @@ Tên sản phẩm: {p['ten']}
 Thông tin: {p.get('mo_ta') or 'không có'}
 Chỉ dùng thông tin trên. Không bịa công dụng, giá, khuyến mãi, chứng nhận; không hứa chữa bệnh; không nói "tốt nhất".
 10-12 cảnh, tổng 200-230 từ, cảnh cuối mời xem sản phẩm.
-Câu đầu tiên dưới 12 từ, đánh trúng nỗi phiền quen thuộc hoặc gây tò mò, không chào hỏi. Mỗi câu ngắn, như đang nói chuyện. Giữa video có một cú bất ngờ, câu cuối là một câu hỏi để người xem bình luận.\nViết thành hội thoại giữa 2-3 nhân vật (nam, nu, ba là bà, be là em bé): nguoi là người nói, text là lời của người đó, cung là người đang nghe và đối đáp. Xưng hô tự nhiên.\nKhi nhắc vật, cây, món ăn, con vật cụ thể: anh_thuc là tên bài Wikipedia tiếng Anh hoặc tên khoa học (rau diếp cá: Houttuynia cordata), ten_anh là tên tiếng Việt. Cảnh khác để trống.\nLời thoại giàu cảm xúc như người thật: dùng thán từ (Ôi trời!, Hả?, Trời đất ơi!), dấu ! ? và ba chấm. cam_xuc đúng với câu nói, đổi liên tục, có ít nhất một cảnh wow và một cảnh bực mình hài hước, không nói tục.\nTrả về JSON: [{{"title":"","hashtags":"","scenes":[{{"text":"","emoji":["1 đồ vật"],"bg":"phongtam|bep|phongngu|ngoaitroi|toasang","shot":"nhanvat|canh","pose":"noi|vui|nghi|cam|buon","mood":"vui|buon|soc|thuong","nguoi":"nam|nu|ba|be","cung":["nhân vật khác trong cảnh"],"phan_ung":"vui|buon|soc|thuong","tuong_tac":"noi|dua_do|dap_tay","anh_thuc":"","ten_anh":"","cam_xuc":"vui|wow|tucgian|buon|lo|thitham|thuong","san_pham":false}}]}}]
+Câu đầu tiên dưới 12 từ, đánh trúng nỗi phiền quen thuộc hoặc gây tò mò, không chào hỏi. Mỗi câu ngắn, như đang nói chuyện. Giữa video có một cú bất ngờ, câu cuối là một câu hỏi để người xem bình luận.\nViết thành hội thoại giữa 2-3 nhân vật (nam, nu, ba là bà, be là em bé): nguoi là người nói, text là lời của người đó, cung là người đang nghe và đối đáp. Xưng hô tự nhiên.\nKhi nhắc vật, cây, món ăn, con vật cụ thể: anh_thuc là tên bài Wikipedia tiếng Anh hoặc tên khoa học (rau diếp cá: Houttuynia cordata), ten_anh là tên tiếng Việt. Cảnh khác để trống.\nLời thoại giàu cảm xúc như người thật: dùng thán từ (Ôi trời!, Hả?, Trời đất ơi!), dấu ! ? và ba chấm. cam_xuc đúng với câu nói, đổi liên tục, có ít nhất một cảnh wow và một cảnh bực mình hài hước, không nói tục.\nTrả về JSON: [{{"title":"","hashtags":"","scenes":[{{"text":"","emoji":["1 đồ vật"],"bg":"phongtam|bep|phongngu|phongkhach|ngoaitroi|cho|toasang","shot":"nhanvat|canh","pose":"noi|vui|nghi|cam|buon","mood":"vui|buon|soc|thuong","nguoi":"nam|nu|ba|be","cung":["nhân vật khác trong cảnh"],"phan_ung":"vui|buon|soc|thuong","tuong_tac":"noi|dua_do|dap_tay","anh_thuc":"","ten_anh":"","cam_xuc":"vui|wow|tucgian|buon|lo|thitham|thuong","san_pham":false}}]}}]
 san_pham=true ở các cảnh nhắc đến sản phẩm (dùng shot canh hoặc pose cam).""")[0]
 
 def add_music(name, scenes, out):
@@ -270,6 +278,7 @@ def build(v, name, voice, img=None):
         art.WHO[who] = (hair, random.choice(["#3f6fa8", "#d9668a", "#5c9e76", "#d9763c", "#8b66b0"]))
     parts = []
     for j, sc in enumerate(v["scenes"]):
+        sc["vao"] = j == 0 or sc.get("bg") != v["scenes"][j - 1].get("bg")
         if img and sc.get("san_pham"):
             sc["img"] = img
         render(sc, voice, f"tmp/{name}_{j}.mp4")
