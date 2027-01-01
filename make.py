@@ -10,7 +10,7 @@ EMOJI = "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf"
 
 def get(url, data=None, headers={}):
     req = urllib.request.Request(url, data, {"User-Agent": "Mozilla/5.0", **headers})
-    return urllib.request.urlopen(req, timeout=120).read()
+    return urllib.request.urlopen(req, timeout=300).read()
 
 def trends():
     root = ET.fromstring(get("https://trends.google.com/trending/rss?geo=VN"))
@@ -23,27 +23,33 @@ def trends():
 def scripts(topics):
     prompt = """Bạn viết kịch bản video TikTok hoạt hình tiếng Việt, kiểu mẹo đời sống: mở đầu bằng một tình huống
 "bạn có hay..." gây tò mò, vạch ra vấn đề, đưa giải pháp, kết bằng lời kêu gọi bình luận. Giọng gần gũi, hài nhẹ.
-Từ các xu hướng hôm nay bên dưới, chọn 2 chủ đề khác nhau. Bỏ qua chính trị, tai nạn, tội phạm, người qua đời,
+Từ các xu hướng hôm nay bên dưới, chọn 1 chủ đề. Bỏ qua chính trị, tai nạn, tội phạm, người qua đời,
 đời tư cá nhân. Nếu không đủ, dùng mẹo đời sống đúng mùa. Chỉ nêu sự kiện có trong tiêu đề tin, không bịa số liệu.
 shot canh là cận cảnh hai tay cầm đồ vật, dùng xen kẽ; đổi pose và bối cảnh hợp lời đọc.
 Mỗi video 10-12 cảnh, tổng lời đọc 200-230 từ (khoảng 60 giây).
-Câu đầu tiên dưới 12 từ, đánh trúng nỗi phiền quen thuộc hoặc gây tò mò, không chào hỏi. Mỗi câu ngắn, như đang nói chuyện. Giữa video có một cú bất ngờ, câu cuối là một câu hỏi để người xem bình luận.\nViết thành hội thoại giữa 2-3 nhân vật (nam, nu, ba là bà, be là em bé): nguoi là người nói, text là lời của người đó, cung là người đang nghe và đối đáp. Xưng hô tự nhiên.\nKhi nhắc vật, cây, món ăn, con vật cụ thể: anh_thuc là tên bài Wikipedia tiếng Anh hoặc tên khoa học (rau diếp cá: Houttuynia cordata), ten_anh là tên tiếng Việt. Cảnh khác để trống.\nTrả về JSON: [{"topic":"","title":"","hashtags":"","scenes":[{"text":"1-2 câu ngắn","emoji":["1 đồ vật minh hoạ"],"bg":"phongtam|bep|phongngu|ngoaitroi|toasang","shot":"nhanvat|canh","pose":"noi|vui|nghi|cam|buon","mood":"vui|buon|soc|thuong","nguoi":"nam|nu|ba|be","cung":["nhân vật khác trong cảnh"],"phan_ung":"vui|buon|soc|thuong","tuong_tac":"noi|dua_do|dap_tay","anh_thuc":"","ten_anh":""}]}]
+Câu đầu tiên dưới 12 từ, đánh trúng nỗi phiền quen thuộc hoặc gây tò mò, không chào hỏi. Mỗi câu ngắn, như đang nói chuyện. Giữa video có một cú bất ngờ, câu cuối là một câu hỏi để người xem bình luận.\nViết thành hội thoại giữa 2-3 nhân vật (nam, nu, ba là bà, be là em bé): nguoi là người nói, text là lời của người đó, cung là người đang nghe và đối đáp. Xưng hô tự nhiên.\nKhi nhắc vật, cây, món ăn, con vật cụ thể: anh_thuc là tên bài Wikipedia tiếng Anh hoặc tên khoa học (rau diếp cá: Houttuynia cordata), ten_anh là tên tiếng Việt. Cảnh khác để trống.\nLời thoại giàu cảm xúc như người thật: dùng thán từ (Ôi trời!, Hả?, Trời đất ơi!), dấu ! ? và ba chấm. cam_xuc đúng với câu nói, đổi liên tục, có ít nhất một cảnh wow và một cảnh bực mình hài hước, không nói tục.\nTrả về JSON: [{"topic":"","title":"","hashtags":"","scenes":[{"text":"1-2 câu ngắn","emoji":["1 đồ vật minh hoạ"],"bg":"phongtam|bep|phongngu|ngoaitroi|toasang","shot":"nhanvat|canh","pose":"noi|vui|nghi|cam|buon","mood":"vui|buon|soc|thuong","nguoi":"nam|nu|ba|be","cung":["nhân vật khác trong cảnh"],"phan_ung":"vui|buon|soc|thuong","tuong_tac":"noi|dua_do|dap_tay","anh_thuc":"","ten_anh":"","cam_xuc":"vui|wow|tucgian|buon|lo|thitham|thuong"}]}]
 
 XU HƯỚNG:
 """ + "\n".join(topics)
-    return ask(prompt)
+    done = []
+    for _ in range(2):
+        try:
+            done.append(ask(prompt + "\nKhông chọn lại: " + "; ".join(v["topic"] for v in done))[0])
+        except Exception as e:
+            print("Thiếu 1 video xu hướng:", e)
+    return done
 
 def ask(prompt):
     body = json.dumps({"contents": [{"parts": [{"text": prompt}]}],
                        "generationConfig": {"responseMimeType": "application/json"}}).encode()
-    for attempt, model in enumerate(["gemini-flash-latest", "gemini-flash-latest", "gemini-flash-lite-latest"]):
+    for attempt, model in enumerate(["gemini-flash-latest", "gemini-flash-lite-latest", "gemini-3.5-flash-lite"] * 3):
         try:
             r = get(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent", body,
                     {"Content-Type": "application/json", "x-goog-api-key": os.environ["GEMINI_API_KEY"]})
             return json.loads(json.loads(r)["candidates"][0]["content"]["parts"][0]["text"])
         except Exception as e:
             print("Lỗi Gemini:", e)
-            time.sleep(30 * (attempt + 1))
+            time.sleep(min(120, 20 * (attempt + 1)))
     raise RuntimeError("Không tạo được kịch bản")
 
 def emoji_img(ch):
@@ -78,14 +84,22 @@ def duration(path):
     return float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration",
                                           "-of", "csv=p=0", path]))
 
+# tốc độ %, cao độ Hz, âm lượng %, nét mặt
+FEEL = {"vui": (12, 18, 5, "vui"), "wow": (10, 35, 15, "soc"), "tucgian": (15, -8, 25, "gian"),
+        "buon": (-12, -15, -10, "buon"), "lo": (2, 10, 0, "buon"), "thitham": (-10, -5, -25, ""), "thuong": (5, 0, 0, "")}
+
 def render(scene, voice, out):
     mp3 = out + ".mp3"
     voice, pitch = VOICE.get(scene.get("nguoi"), (voice, "+0Hz"))
     scene.setdefault("nguoi", "nu" if "HoaiMy" in voice else "nam")
     pic = photo(scene.get("anh_thuc"))
+    speed, high, loud, face = FEEL.get(scene.get("cam_xuc"), FEEL["thuong"])
+    pitch = f"{int(pitch[:-2]) + high:+d}Hz"
+    if face:
+        scene["mood"] = face
     for attempt in range(3):
         try:
-            asyncio.run(edge_tts.Communicate(scene["text"], voice, rate="+5%", pitch=pitch).save(mp3))
+            asyncio.run(edge_tts.Communicate(scene["text"], voice, rate=f"{speed:+d}%", pitch=pitch, volume=f"{loud:+d}%").save(mp3))
             break
         except Exception:
             if attempt == 2: raise
@@ -180,12 +194,12 @@ Tên sản phẩm: {p['ten']}
 Thông tin: {p.get('mo_ta') or 'không có'}
 Chỉ dùng thông tin trên. Không bịa công dụng, giá, khuyến mãi, chứng nhận; không hứa chữa bệnh; không nói "tốt nhất".
 10-12 cảnh, tổng 200-230 từ, cảnh cuối mời xem sản phẩm.
-Câu đầu tiên dưới 12 từ, đánh trúng nỗi phiền quen thuộc hoặc gây tò mò, không chào hỏi. Mỗi câu ngắn, như đang nói chuyện. Giữa video có một cú bất ngờ, câu cuối là một câu hỏi để người xem bình luận.\nViết thành hội thoại giữa 2-3 nhân vật (nam, nu, ba là bà, be là em bé): nguoi là người nói, text là lời của người đó, cung là người đang nghe và đối đáp. Xưng hô tự nhiên.\nKhi nhắc vật, cây, món ăn, con vật cụ thể: anh_thuc là tên bài Wikipedia tiếng Anh hoặc tên khoa học (rau diếp cá: Houttuynia cordata), ten_anh là tên tiếng Việt. Cảnh khác để trống.\nTrả về JSON: [{{"title":"","hashtags":"","scenes":[{{"text":"","emoji":["1 đồ vật"],"bg":"phongtam|bep|phongngu|ngoaitroi|toasang","shot":"nhanvat|canh","pose":"noi|vui|nghi|cam|buon","mood":"vui|buon|soc|thuong","nguoi":"nam|nu|ba|be","cung":["nhân vật khác trong cảnh"],"phan_ung":"vui|buon|soc|thuong","tuong_tac":"noi|dua_do|dap_tay","anh_thuc":"","ten_anh":"","san_pham":false}}]}}]
+Câu đầu tiên dưới 12 từ, đánh trúng nỗi phiền quen thuộc hoặc gây tò mò, không chào hỏi. Mỗi câu ngắn, như đang nói chuyện. Giữa video có một cú bất ngờ, câu cuối là một câu hỏi để người xem bình luận.\nViết thành hội thoại giữa 2-3 nhân vật (nam, nu, ba là bà, be là em bé): nguoi là người nói, text là lời của người đó, cung là người đang nghe và đối đáp. Xưng hô tự nhiên.\nKhi nhắc vật, cây, món ăn, con vật cụ thể: anh_thuc là tên bài Wikipedia tiếng Anh hoặc tên khoa học (rau diếp cá: Houttuynia cordata), ten_anh là tên tiếng Việt. Cảnh khác để trống.\nLời thoại giàu cảm xúc như người thật: dùng thán từ (Ôi trời!, Hả?, Trời đất ơi!), dấu ! ? và ba chấm. cam_xuc đúng với câu nói, đổi liên tục, có ít nhất một cảnh wow và một cảnh bực mình hài hước, không nói tục.\nTrả về JSON: [{{"title":"","hashtags":"","scenes":[{{"text":"","emoji":["1 đồ vật"],"bg":"phongtam|bep|phongngu|ngoaitroi|toasang","shot":"nhanvat|canh","pose":"noi|vui|nghi|cam|buon","mood":"vui|buon|soc|thuong","nguoi":"nam|nu|ba|be","cung":["nhân vật khác trong cảnh"],"phan_ung":"vui|buon|soc|thuong","tuong_tac":"noi|dua_do|dap_tay","anh_thuc":"","ten_anh":"","cam_xuc":"vui|wow|tucgian|buon|lo|thitham|thuong","san_pham":false}}]}}]
 san_pham=true ở các cảnh nhắc đến sản phẩm (dùng shot canh hoặc pose cam).""")[0]
 
-def add_music(name, count, out):
+def add_music(name, scenes, out):
     offsets, total = [], 0.0
-    for j in range(count):
+    for j in range(len(scenes)):
         offsets.append(total)
         total += duration(f"tmp/{name}_{j}.mp4")
     own = os.path.isfile("nhac.mp3")
@@ -205,8 +219,17 @@ def add_music(name, count, out):
             tone(n * 0.3, chord[n % 3] * 2, 0.35, 1500)
             if n % 4 == 0:
                 tone(n * 0.3, chord[0] / 2, 0.9, 2000)
-    for at in offsets:
-        tone(at, 400, 0.12, 5000, 3000)
+    for at, sc in zip(offsets, scenes):
+        feel = sc.get("cam_xuc")
+        if feel == "wow":
+            for k, f in enumerate((660, 880, 1320)):
+                tone(at + k * 0.08, f, 0.3, 4500)
+        elif feel == "tucgian":
+            tone(at, 110, 0.35, 7000)
+        elif feel == "buon":
+            tone(at, 500, 0.5, 4000, -250)
+        else:
+            tone(at, 400, 0.12, 5000, 3000)
     with wave.open("tmp/m.wav", "wb") as f:
         f.setnchannels(1); f.setsampwidth(2); f.setframerate(rate); f.writeframes(buf.tobytes())
     inputs = ["-i", "tmp/raw.mp4", "-i", "tmp/m.wav"]
@@ -255,7 +278,7 @@ def build(v, name, voice, img=None):
     path = f"v/{STAMP}-{name}.mp4"
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-i", "tmp/list.txt", "-c", "copy",
                     "-movflags", "+faststart", "tmp/raw.mp4"], check=True)
-    add_music(name, len(v["scenes"]), "site/" + path)
+    add_music(name, v["scenes"], "site/" + path)
     return {"file": path, "title": v["title"], "tags": v["hashtags"], "seconds": round(duration("site/" + path)),
             "script": " ".join(s["text"] for s in v["scenes"])}
 

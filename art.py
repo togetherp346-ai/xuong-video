@@ -76,7 +76,7 @@ def character(d, who, pose, mood, mouth, blink):
             d.arc([x - 40, 910, x + 40, 970], 180, 360, fill=LINE, width=16)
         else:
             d.ellipse([x - 26, 910, x + 26, 975], fill=LINE)
-        tilt = {"buon": 30, "soc": -10}.get(mood, 0) * (1 if x < 720 else -1)
+        tilt = {"buon": 30, "soc": -10, "gian": -35}.get(mood, 0) * (1 if x < 720 else -1)
         lift = 40 if mood == "soc" else 0
         d.line([(x - 50, 875 - lift + tilt), (x + 50, 875 - lift - tilt)], fill=LINE, width=18)
         d.ellipse([x - 90 if x < 720 else x + 20, 990, x - 20 if x < 720 else x + 90, 1035], fill="#e98f7c")
