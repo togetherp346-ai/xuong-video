@@ -31,6 +31,9 @@ Trả về JSON: [{"topic":"","title":"","hashtags":"","scenes":[{"text":"1-2 c�
 
 XU HƯỚNG:
 """ + "\n".join(topics)
+    return ask(prompt)
+
+def ask(prompt):
     body = json.dumps({"contents": [{"parts": [{"text": prompt}]}],
                        "generationConfig": {"responseMimeType": "application/json"}}).encode()
     for attempt, model in enumerate(["gemini-flash-latest", "gemini-flash-latest", "gemini-flash-lite-latest"]):
@@ -41,7 +44,7 @@ XU HƯỚNG:
         except Exception as e:
             print("Lỗi Gemini:", e)
             time.sleep(30 * (attempt + 1))
-    raise SystemExit("Không tạo được kịch bản")
+    raise RuntimeError("Không tạo được kịch bản")
 
 def emoji_img(ch):
     im = Image.new("RGBA", (160, 160))
@@ -86,7 +89,7 @@ def render(scene, voice, out):
     words = scene["text"].split()
     chunks = [" ".join(words[i:i+5]) for i in range(0, len(words), 5)]
     total = sum(map(len, chunks))
-    icon = emoji_img((scene.get("emoji") or ["💡"])[0])
+    icon = scene.get("img") or emoji_img((scene.get("emoji") or ["💡"])[0])
     who = "nu" if "HoaiMy" in voice else "nam"
     cache = {}
     font = ImageFont.truetype(FONT, 52)
@@ -99,7 +102,7 @@ def render(scene, voice, out):
         key = (int(t * 7) % 2 == 0 and t < dur - 0.3, t % 3 > 2.85)
         if key not in cache:
             cache[key] = layer(scene, icon, who, *key)
-        z = 1 + 0.05 * t / dur
+        z = 1 + 0.05 * t / dur + 0.12 * max(0, 1 - t * 4)
         frame = cache[key].transform((W, H), Image.AFFINE, (1/z, 0, W/2*(1-1/z), 0, 1/z, H/2*(1-1/z)), Image.BILINEAR)
         acc, cap = 0, chunks[-1]
         for c in chunks:
@@ -120,25 +123,78 @@ def render(scene, voice, out):
     ff.stdin.close()
     if ff.wait(): raise RuntimeError("ffmpeg lỗi")
 
+import csv, random, art
+from PIL import ImageOps
+
+def products():
+    try:
+        text = open("sanpham/danhsach.csv", encoding="utf-8-sig").read()
+    except FileNotFoundError:
+        return []
+    sep = ";" if text.split("\n")[0].count(";") > text.split("\n")[0].count(",") else ","
+    rows = [r for r in csv.DictReader(text.splitlines(), delimiter=sep)
+            if r.get("ten") and os.path.isfile("sanpham/" + (r.get("anh") or "").strip())]
+    def order(r):
+        n = (r.get("thu_tu") or "").strip()
+        return int(n) if n.isdigit() else 10**6
+    return sorted(rows, key=order)
+
+def ad_script(p):
+    return ask(f"""Viết 1 kịch bản video quảng cáo TikTok tiếng Việt, kiểu kể tình huống đời thường hài nhẹ rồi giới thiệu sản phẩm.
+Tên sản phẩm: {p['ten']}
+Thông tin: {p.get('mo_ta') or 'không có'}
+Chỉ dùng thông tin trên. Không bịa công dụng, giá, khuyến mãi, chứng nhận; không hứa chữa bệnh; không nói "tốt nhất".
+10-12 cảnh, tổng 200-230 từ, cảnh cuối mời xem sản phẩm.
+Trả về JSON: [{{"title":"","hashtags":"","scenes":[{{"text":"","emoji":["1 đồ vật"],"bg":"phongtam|bep|phongngu|ngoaitroi|toasang","shot":"nhanvat|canh","pose":"noi|vui|nghi|cam|buon","mood":"vui|buon|soc|thuong","san_pham":false}}]}}]
+san_pham=true ở các cảnh nhắc đến sản phẩm (dùng shot canh hoặc pose cam).""")[0]
+
+def build(v, name, voice, img=None):
+    for who, hair in (("nam", "#3b2418"), ("nu", "#2c1a14")):
+        art.WHO[who] = (hair, random.choice(["#3f6fa8", "#d9668a", "#5c9e76", "#d9763c", "#8b66b0"]))
+    parts = []
+    for j, sc in enumerate(v["scenes"]):
+        if img and sc.get("san_pham"):
+            sc["img"] = img
+        render(sc, voice, f"tmp/{name}_{j}.mp4")
+        parts.append(f"file '{name}_{j}.mp4'")
+    open("tmp/list.txt", "w").write("\n".join(parts))
+    path = f"v/{name}.mp4"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-i", "tmp/list.txt", "-c", "copy",
+                    "-movflags", "+faststart", "site/" + path], check=True)
+    return {"file": path, "title": v["title"], "tags": v["hashtags"], "seconds": round(duration("site/" + path)),
+            "script": " ".join(s["text"] for s in v["scenes"])}
+
 def main():
     os.makedirs("tmp", exist_ok=True); os.makedirs("site/v", exist_ok=True)
     done = []
-    for i, v in enumerate(scripts(trends())):
+    try:
+        for i, v in enumerate(scripts(trends())):
+            try:
+                d = build(v, f"xuhuong{i+1}", VOICES[i % 2])
+                done.append({**d, "topic": "XU HƯỚNG: " + v["topic"]})
+            except Exception as e:
+                print("Bỏ qua video xu hướng", i + 1, e)
+    except Exception as e:
+        print("Lỗi phần xu hướng:", e)
+    try:
+        count = json.load(open("lich-su.json", encoding="utf-8"))
+    except FileNotFoundError:
+        count = {}
+    queue = sorted(products(), key=lambda r: count.get(r["ten"], 0))
+    for i, p in enumerate(queue[:5]):
         try:
-            parts = []
-            for j, sc in enumerate(v["scenes"]):
-                render(sc, VOICES[i % 2], f"tmp/{i}_{j}.mp4")
-                parts.append(f"file '{i}_{j}.mp4'")
-            open("tmp/list.txt", "w").write("\n".join(parts))
-            path = f"v/video{i+1}.mp4"
-            subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-i", "tmp/list.txt", "-c", "copy",
-                            "-movflags", "+faststart", "site/" + path], check=True)
-            done.append({"file": path, "title": v["title"], "tags": v["hashtags"], "topic": v["topic"],
-                         "seconds": round(duration("site/" + path)),
-                         "script": " ".join(s["text"] for s in v["scenes"])})
+            pic = ImageOps.exif_transpose(Image.open("sanpham/" + p["anh"].strip())).convert("RGBA")
+            pic = ImageOps.contain(pic, (800, 800))
+            img = Image.new("RGBA", (800, 800))
+            img.paste(pic, ((800 - pic.width) // 2, (800 - pic.height) // 2))
+            d = build(ad_script(p), f"quangcao{i+1}", VOICES[i % 2], img)
+            done.append({**d, "topic": "QUẢNG CÁO: " + p["ten"]})
+            count[p["ten"]] = count.get(p["ten"], 0) + 1
         except Exception as e:
-            print("Bỏ qua video", i + 1, e)
-    if not done: raise SystemExit("Không có video nào")
+            print("Bỏ qua sản phẩm", p["ten"], e)
+    if not done:
+        raise SystemExit("Không có video nào")
+    json.dump(count, open("lich-su.json", "w", encoding="utf-8"), ensure_ascii=False)
     today = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=7))).strftime("%d/%m/%Y")
     json.dump({"date": today, "videos": done}, open("site/data.json", "w"), ensure_ascii=False)
 
