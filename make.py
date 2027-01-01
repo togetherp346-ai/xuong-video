@@ -1,4 +1,4 @@
-import os, re, json, time, math, asyncio, subprocess, datetime, urllib.request
+import array, wave, os, re, json, time, math, asyncio, subprocess, datetime, urllib.request
 import xml.etree.ElementTree as ET
 from PIL import Image, ImageDraw, ImageFont
 import edge_tts
@@ -27,7 +27,7 @@ Từ các xu hướng hôm nay bên dưới, chọn 2 chủ đề khác nhau. B�
 đời tư cá nhân. Nếu không đủ, dùng mẹo đời sống đúng mùa. Chỉ nêu sự kiện có trong tiêu đề tin, không bịa số liệu.
 shot canh là cận cảnh hai tay cầm đồ vật, dùng xen kẽ; đổi pose và bối cảnh hợp lời đọc.
 Mỗi video 10-12 cảnh, tổng lời đọc 200-230 từ (khoảng 60 giây).
-Trả về JSON: [{"topic":"","title":"","hashtags":"","scenes":[{"text":"1-2 câu ngắn","emoji":["1 đồ vật minh hoạ"],"bg":"phongtam|bep|phongngu|ngoaitroi|toasang","shot":"nhanvat|canh","pose":"noi|vui|nghi|cam|buon","mood":"vui|buon|soc|thuong"}]}]
+Câu đầu tiên dưới 12 từ, đánh trúng nỗi phiền quen thuộc hoặc gây tò mò, không chào hỏi. Mỗi câu ngắn, như đang nói chuyện. Giữa video có một cú bất ngờ, câu cuối là một câu hỏi để người xem bình luận.\nTrả về JSON: [{"topic":"","title":"","hashtags":"","scenes":[{"text":"1-2 câu ngắn","emoji":["1 đồ vật minh hoạ"],"bg":"phongtam|bep|phongngu|ngoaitroi|toasang","shot":"nhanvat|canh","pose":"noi|vui|nghi|cam|buon","mood":"vui|buon|soc|thuong"}]}]
 
 XU HƯỚNG:
 """ + "\n".join(topics)
@@ -54,21 +54,22 @@ def emoji_img(ch):
 
 from art import *
 
-def layer(sc, icon, who, mouth, blink):
-    im = Image.new("RGB", (1440, 2560))
+def layer(sc, icon, who, mouth, blink, phase):
+    im = Image.new("RGBA", (1440, 2560))
     d = ImageDraw.Draw(im)
-    scene_bg(d, sc.get("bg", "phongtam"), "#f7e6cf")
     if sc.get("shot") == "canh":
+        y = 30 * phase
         for x, e in ((250, 60), (1190, 1380)):
-            limb(d, [(e, 2560), (x + (150 if x < 720 else -150), 1750)], SKIN, 230)
-        big = icon.resize((850, 850 * icon.height // icon.width), Image.LANCZOS)
-        im.paste(big, (295, 1450 - big.height // 2), big)
+            limb(d, [(e, 2600), (x + (150 if x < 720 else -150), 1750 + y)], SKIN, 230)
+        big = icon.resize((850, max(1, 850 * icon.height // icon.width)), Image.LANCZOS)
+        im.paste(big, (295, 1450 + y - big.height // 2), big)
         for x in (300, 1140):
-            hand(d, x, 1740)
+            hand(d, x, 1740 + y)
     else:
+        art.PHASE = phase
         character(d, who, sc.get("pose", "noi"), sc.get("mood", ""), mouth, blink)
-        big = icon.resize((360, 360 * icon.height // icon.width), Image.LANCZOS)
-        at = (540, 1380) if sc.get("pose") == "cam" else (1010, 650)
+        big = icon.resize((360, max(1, 360 * icon.height // icon.width)), Image.LANCZOS)
+        at = (540, 1380) if sc.get("pose") == "cam" else (1030, 650 - 40 * phase)
         im.paste(big, at, big)
     return im.resize((W, H), Image.LANCZOS)
 
@@ -92,6 +93,10 @@ def render(scene, voice, out):
     icon = scene.get("img") or emoji_img((scene.get("emoji") or ["💡"])[0])
     who = "nu" if "HoaiMy" in voice else "nam"
     cache = {}
+    bg = Image.new("RGB", (1440, 2560))
+    scene_bg(ImageDraw.Draw(bg), scene.get("bg", "phongtam"), "#f7e6cf")
+    bg = bg.resize((W, H), Image.LANCZOS)
+    side = random.choice([-1, 1])
     font = ImageFont.truetype(FONT, 52)
     ff = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}",
         "-r", str(FPS), "-i", "-", "-i", mp3, "-af", "apad", "-t", f"{dur:.3f}", "-c:v", "libx264",
@@ -99,26 +104,40 @@ def render(scene, voice, out):
         stdin=subprocess.PIPE)
     for n in range(int(dur * FPS) + 1):
         t = n / FPS
-        key = (int(t * 7) % 2 == 0 and t < dur - 0.3, t % 3 > 2.85)
+        key = (int(t * 7) % 2 == 0 and t < dur - 0.3, t % 3 > 2.85, int(t * 1.6) % 2)
         if key not in cache:
             cache[key] = layer(scene, icon, who, *key)
-        z = 1 + 0.05 * t / dur + 0.12 * max(0, 1 - t * 4)
-        frame = cache[key].transform((W, H), Image.AFFINE, (1/z, 0, W/2*(1-1/z), 0, 1/z, H/2*(1-1/z)), Image.BILINEAR)
-        acc, cap = 0, chunks[-1]
-        for c in chunks:
-            acc += len(c)
-            if t / dur < acc / total:
-                cap = c
-                break
-        lines, line = [], ""
+        frame = bg.copy()
+        dx = int(max(0, 1 - t / 0.35) ** 3 * W * side)
+        frame.paste(cache[key], (dx, int(math.sin(t * 4) * 7)), cache[key])
         d = ImageDraw.Draw(frame)
-        for w in cap.split():
-            if line and d.textlength(line + " " + w, font=font) > W - 100:
-                lines.append(line); line = w
-            else:
-                line = (line + " " + w).strip()
-        for i, l in enumerate(lines + [line]):
-            d.text((W // 2, 220 + i * 70), l, font=font, fill="white", stroke_width=5, stroke_fill="#33251c", anchor="mm")
+        mood = scene.get("mood")
+        for k in range(4):
+            px, py = (90, 620, 130, 600)[k], (480, 520, 760, 800)[k]
+            if mood == "vui":
+                q = 12 + 12 * abs(math.sin(t * 5 + k))
+                d.polygon([(px, py-q*2), (px+q/2, py-q/2), (px+q*2, py), (px+q/2, py+q/2), (px, py+q*2), (px-q/2, py+q/2), (px-q*2, py), (px-q/2, py-q/2)], fill="#ffc531")
+            elif mood in ("buon", "soc"):
+                fall = (t * 120 + k * 50) % 200
+                d.ellipse([px, py + fall, px + 16, py + fall + 26], fill="#5bb8e8")
+        total = sum(map(len, words))
+        acc, now = 0, len(words) - 1
+        for n_word, w in enumerate(words):
+            acc += len(w)
+            if t / dur < acc / total:
+                now = n_word
+                break
+        start = now // 5 * 5
+        lines = [[]]
+        for i in range(start, min(start + 5, len(words))):
+            if lines[-1] and d.textlength(" ".join(words[j] for j in lines[-1] + [i]), font=font) > W - 100:
+                lines.append([])
+            lines[-1].append(i)
+        for row, line in enumerate(lines):
+            px = (W - d.textlength(" ".join(words[j] for j in line), font=font)) / 2
+            for i in line:
+                d.text((px, 220 + row * 70), words[i], font=font, fill="#ffd43b" if i == now else "white", stroke_width=5, stroke_fill="#33251c", anchor="lm")
+                px += d.textlength(words[i] + " ", font=font)
         ff.stdin.write(frame.tobytes())
     ff.stdin.close()
     if ff.wait(): raise RuntimeError("ffmpeg lỗi")
@@ -145,8 +164,42 @@ Tên sản phẩm: {p['ten']}
 Thông tin: {p.get('mo_ta') or 'không có'}
 Chỉ dùng thông tin trên. Không bịa công dụng, giá, khuyến mãi, chứng nhận; không hứa chữa bệnh; không nói "tốt nhất".
 10-12 cảnh, tổng 200-230 từ, cảnh cuối mời xem sản phẩm.
-Trả về JSON: [{{"title":"","hashtags":"","scenes":[{{"text":"","emoji":["1 đồ vật"],"bg":"phongtam|bep|phongngu|ngoaitroi|toasang","shot":"nhanvat|canh","pose":"noi|vui|nghi|cam|buon","mood":"vui|buon|soc|thuong","san_pham":false}}]}}]
+Câu đầu tiên dưới 12 từ, đánh trúng nỗi phiền quen thuộc hoặc gây tò mò, không chào hỏi. Mỗi câu ngắn, như đang nói chuyện. Giữa video có một cú bất ngờ, câu cuối là một câu hỏi để người xem bình luận.\nTrả về JSON: [{{"title":"","hashtags":"","scenes":[{{"text":"","emoji":["1 đồ vật"],"bg":"phongtam|bep|phongngu|ngoaitroi|toasang","shot":"nhanvat|canh","pose":"noi|vui|nghi|cam|buon","mood":"vui|buon|soc|thuong","san_pham":false}}]}}]
 san_pham=true ở các cảnh nhắc đến sản phẩm (dùng shot canh hoặc pose cam).""")[0]
+
+def add_music(name, count, out):
+    offsets, total = [], 0.0
+    for j in range(count):
+        offsets.append(total)
+        total += duration(f"tmp/{name}_{j}.mp4")
+    own = os.path.isfile("nhac.mp3")
+    rate = 22050
+    buf = array.array("h", [0]) * int(total * rate + rate)
+    def tone(at, freq, length, vol, rise=0):
+        i0 = int(at * rate)
+        for i in range(int(length * rate)):
+            t = i / rate
+            if i0 + i < len(buf):
+                v = math.sin(6.2832 * (freq + rise * t) * t) * vol * math.exp(-5 * t / length) * min(1, i / 200)
+                buf[i0 + i] += int(v)
+    if not own:
+        chords = [(262, 330, 392), (220, 262, 330), (175, 220, 262), (196, 247, 294)]
+        for n in range(int(total / 0.3)):
+            chord = chords[n // 8 % 4]
+            tone(n * 0.3, chord[n % 3] * 2, 0.35, 1500)
+            if n % 4 == 0:
+                tone(n * 0.3, chord[0] / 2, 0.9, 2000)
+    for at in offsets:
+        tone(at, 400, 0.12, 5000, 3000)
+    with wave.open("tmp/m.wav", "wb") as f:
+        f.setnchannels(1); f.setsampwidth(2); f.setframerate(rate); f.writeframes(buf.tobytes())
+    inputs = ["-i", "tmp/raw.mp4", "-i", "tmp/m.wav"]
+    mix = "[0:a][1:a]amix=inputs=2:duration=first:normalize=0[a]"
+    if own:
+        inputs += ["-stream_loop", "-1", "-i", "nhac.mp3"]
+        mix = "[2:a]volume=0.12[n];[0:a][1:a][n]amix=inputs=3:duration=first:normalize=0[a]"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", *inputs, "-filter_complex", mix, "-map", "0:v", "-map", "[a]",
+                    "-c:v", "copy", "-c:a", "aac", "-movflags", "+faststart", out], check=True)
 
 def build(v, name, voice, img=None):
     for who, hair in (("nam", "#3b2418"), ("nu", "#2c1a14")):
@@ -160,7 +213,8 @@ def build(v, name, voice, img=None):
     open("tmp/list.txt", "w").write("\n".join(parts))
     path = f"v/{name}.mp4"
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-i", "tmp/list.txt", "-c", "copy",
-                    "-movflags", "+faststart", "site/" + path], check=True)
+                    "-movflags", "+faststart", "tmp/raw.mp4"], check=True)
+    add_music(name, len(v["scenes"]), "site/" + path)
     return {"file": path, "title": v["title"], "tags": v["hashtags"], "seconds": round(duration("site/" + path)),
             "script": " ".join(s["text"] for s in v["scenes"])}
 

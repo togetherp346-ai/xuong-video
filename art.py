@@ -1,3 +1,4 @@
+PHASE = 0
 SKIN, LINE = "#e9ad83", "#3a241c"
 WHO = {"nam": ("#3b2418", "#3f6fa8"), "nu": ("#2c1a14", "#d9668a")}
 
@@ -57,6 +58,8 @@ def character(d, who, pose, mood, mouth, blink):
             "buon": [(460, 1550, 470, 1830), (980, 1550, 970, 1830)]}
     a = arms.get(pose, [(440, 1550, 480, 1800), (1130, 1480, 1180, 1190)])
     for sx, (ex, ey, hx, hy) in zip((560, 880), a):
+        if PHASE and pose != "buon":
+            hx, hy = hx + (25 if sx > 720 else -25), hy - 45
         limb(d, [(sx, 1330), (ex, ey)], shirt, 130)
         limb(d, [(ex, ey), (hx, hy)], SKIN, 90)
         hand(d, hx, hy)
