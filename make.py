@@ -25,8 +25,9 @@ def scripts(topics):
 "bạn có hay..." gây tò mò, vạch ra vấn đề, đưa giải pháp, kết bằng lời kêu gọi bình luận. Giọng gần gũi, hài nhẹ.
 Từ các xu hướng hôm nay bên dưới, chọn 5 chủ đề khác nhau. Bỏ qua chính trị, tai nạn, tội phạm, người qua đời,
 đời tư cá nhân. Nếu không đủ, dùng mẹo đời sống đúng mùa. Chỉ nêu sự kiện có trong tiêu đề tin, không bịa số liệu.
+shot canh là cận cảnh hai tay cầm đồ vật, dùng xen kẽ; đổi pose và bối cảnh hợp lời đọc.
 Mỗi video 10-12 cảnh, tổng lời đọc 200-230 từ (khoảng 60 giây).
-Trả về JSON: [{"topic":"","title":"","hashtags":"","scenes":[{"text":"1-2 câu ngắn","emoji":["1 đến 3 emoji đơn giản"],"color":"#mã màu pastel"}]}]
+Trả về JSON: [{"topic":"","title":"","hashtags":"","scenes":[{"text":"1-2 câu ngắn","emoji":["1 đồ vật minh hoạ"],"bg":"phongtam|bep|phongngu|ngoaitroi|toasang","shot":"nhanvat|canh","pose":"noi|vui|nghi|cam|buon","mood":"vui|buon|soc|thuong"}]}]
 
 XU HƯỚNG:
 """ + "\n".join(topics)
@@ -48,18 +49,25 @@ def emoji_img(ch):
     box = im.getbbox()
     return im.crop(box) if box else im
 
-def background(color):
-    try:
-        im = Image.new("RGB", (W, H), color)
-    except ValueError:
-        im = Image.new("RGB", (W, H), "#f6e7d0")
+from art import *
+
+def layer(sc, icon, who, mouth, blink):
+    im = Image.new("RGB", (1440, 2560))
     d = ImageDraw.Draw(im)
-    for x in range(0, W, 90):
-        d.line([(x, 0), (x, H)], fill="white", width=3)
-    for y in range(0, H, 90):
-        d.line([(0, y), (W, y)], fill="white", width=3)
-    d.rectangle([0, 1040, W, H], fill="#c98f6b")
-    return im
+    scene_bg(d, sc.get("bg", "phongtam"), "#f7e6cf")
+    if sc.get("shot") == "canh":
+        for x, e in ((250, 60), (1190, 1380)):
+            limb(d, [(e, 2560), (x + (150 if x < 720 else -150), 1750)], SKIN, 230)
+        big = icon.resize((850, 850 * icon.height // icon.width), Image.LANCZOS)
+        im.paste(big, (295, 1450 - big.height // 2), big)
+        for x in (300, 1140):
+            hand(d, x, 1740)
+    else:
+        character(d, who, sc.get("pose", "noi"), sc.get("mood", ""), mouth, blink)
+        big = icon.resize((360, 360 * icon.height // icon.width), Image.LANCZOS)
+        at = (540, 1380) if sc.get("pose") == "cam" else (1010, 650)
+        im.paste(big, at, big)
+    return im.resize((W, H), Image.LANCZOS)
 
 def duration(path):
     return float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration",
@@ -78,10 +86,9 @@ def render(scene, voice, out):
     words = scene["text"].split()
     chunks = [" ".join(words[i:i+5]) for i in range(0, len(words), 5)]
     total = sum(map(len, chunks))
-    bg = background(scene.get("color", "#f6e7d0"))
-    icons = [emoji_img(e) for e in scene["emoji"][:3]]
-    size = [430, 300, 220][len(icons) - 1]
-    icons = [i.resize((size, max(1, size * i.height // i.width)), Image.LANCZOS) for i in icons]
+    icon = emoji_img((scene.get("emoji") or ["💡"])[0])
+    who = "nu" if "HoaiMy" in voice else "nam"
+    cache = {}
     font = ImageFont.truetype(FONT, 52)
     ff = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}",
         "-r", str(FPS), "-i", "-", "-i", mp3, "-af", "apad", "-t", f"{dur:.3f}", "-c:v", "libx264",
@@ -89,13 +96,11 @@ def render(scene, voice, out):
         stdin=subprocess.PIPE)
     for n in range(int(dur * FPS) + 1):
         t = n / FPS
-        frame = bg.copy()
-        pop = min(1, 0.6 + t * 2)
-        for k, ic in enumerate(icons):
-            s = ic.resize((int(ic.width * pop), int(ic.height * pop)))
-            cx = W * (k + 1) // (len(icons) + 1)
-            cy = 720 + int(math.sin(t * 3 + k * 2) * 22)
-            frame.paste(s, (cx - s.width // 2, cy - s.height // 2), s)
+        key = (int(t * 7) % 2 == 0 and t < dur - 0.3, t % 3 > 2.85)
+        if key not in cache:
+            cache[key] = layer(scene, icon, who, *key)
+        z = 1 + 0.05 * t / dur
+        frame = cache[key].transform((W, H), Image.AFFINE, (1/z, 0, W/2*(1-1/z), 0, 1/z, H/2*(1-1/z)), Image.BILINEAR)
         acc, cap = 0, chunks[-1]
         for c in chunks:
             acc += len(c)
