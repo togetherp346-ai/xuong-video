@@ -27,7 +27,7 @@ Từ các xu hướng hôm nay bên dưới, chọn 2 chủ đề khác nhau. B�
 đời tư cá nhân. Nếu không đủ, dùng mẹo đời sống đúng mùa. Chỉ nêu sự kiện có trong tiêu đề tin, không bịa số liệu.
 shot canh là cận cảnh hai tay cầm đồ vật, dùng xen kẽ; đổi pose và bối cảnh hợp lời đọc.
 Mỗi video 10-12 cảnh, tổng lời đọc 200-230 từ (khoảng 60 giây).
-Câu đầu tiên dưới 12 từ, đánh trúng nỗi phiền quen thuộc hoặc gây tò mò, không chào hỏi. Mỗi câu ngắn, như đang nói chuyện. Giữa video có một cú bất ngờ, câu cuối là một câu hỏi để người xem bình luận.\nTrả về JSON: [{"topic":"","title":"","hashtags":"","scenes":[{"text":"1-2 câu ngắn","emoji":["1 đồ vật minh hoạ"],"bg":"phongtam|bep|phongngu|ngoaitroi|toasang","shot":"nhanvat|canh","pose":"noi|vui|nghi|cam|buon","mood":"vui|buon|soc|thuong"}]}]
+Câu đầu tiên dưới 12 từ, đánh trúng nỗi phiền quen thuộc hoặc gây tò mò, không chào hỏi. Mỗi câu ngắn, như đang nói chuyện. Giữa video có một cú bất ngờ, câu cuối là một câu hỏi để người xem bình luận.\nViết thành hội thoại giữa 2-3 nhân vật (nam, nu, ba là bà, be là em bé): nguoi là người nói, text là lời của người đó, cung là người đang nghe và đối đáp. Xưng hô tự nhiên.\nKhi nhắc vật, cây, món ăn, con vật cụ thể: anh_thuc là tên bài Wikipedia tiếng Anh hoặc tên khoa học (rau diếp cá: Houttuynia cordata), ten_anh là tên tiếng Việt. Cảnh khác để trống.\nTrả về JSON: [{"topic":"","title":"","hashtags":"","scenes":[{"text":"1-2 câu ngắn","emoji":["1 đồ vật minh hoạ"],"bg":"phongtam|bep|phongngu|ngoaitroi|toasang","shot":"nhanvat|canh","pose":"noi|vui|nghi|cam|buon","mood":"vui|buon|soc|thuong","nguoi":"nam|nu|ba|be","cung":["nhân vật khác trong cảnh"],"phan_ung":"vui|buon|soc|thuong","tuong_tac":"noi|dua_do|dap_tay","anh_thuc":"","ten_anh":""}]}]
 
 XU HƯỚNG:
 """ + "\n".join(topics)
@@ -53,6 +53,7 @@ def emoji_img(ch):
     return im.crop(box) if box else im
 
 from art import *
+from cast import *
 
 def layer(sc, icon, who, mouth, blink, phase):
     im = Image.new("RGBA", (1440, 2560))
@@ -79,9 +80,12 @@ def duration(path):
 
 def render(scene, voice, out):
     mp3 = out + ".mp3"
+    voice, pitch = VOICE.get(scene.get("nguoi"), (voice, "+0Hz"))
+    scene.setdefault("nguoi", "nu" if "HoaiMy" in voice else "nam")
+    pic = photo(scene.get("anh_thuc"))
     for attempt in range(3):
         try:
-            asyncio.run(edge_tts.Communicate(scene["text"], voice, rate="+5%").save(mp3))
+            asyncio.run(edge_tts.Communicate(scene["text"], voice, rate="+5%", pitch=pitch).save(mp3))
             break
         except Exception:
             if attempt == 2: raise
@@ -91,7 +95,8 @@ def render(scene, voice, out):
     chunks = [" ".join(words[i:i+5]) for i in range(0, len(words), 5)]
     total = sum(map(len, chunks))
     icon = scene.get("img") or emoji_img((scene.get("emoji") or ["💡"])[0])
-    who = "nu" if "HoaiMy" in voice else "nam"
+    who = scene["nguoi"]
+    hands = scene.get("shot") == "canh" and not pic
     cache = {}
     bg = Image.new("RGB", (1440, 2560))
     scene_bg(ImageDraw.Draw(bg), scene.get("bg", "phongtam"), "#f7e6cf")
@@ -106,10 +111,21 @@ def render(scene, voice, out):
         t = n / FPS
         key = (int(t * 7) % 2 == 0 and t < dur - 0.3, t % 3 > 2.85, int(t * 1.6) % 2)
         if key not in cache:
-            cache[key] = layer(scene, icon, who, *key)
+            cache[key] = layer(scene, icon, who, *key) if hands else group(scene, *key, bool(pic))
         frame = bg.copy()
         dx = int(max(0, 1 - t / 0.35) ** 3 * W * side)
         frame.paste(cache[key], (dx, int(math.sin(t * 4) * 7)), cache[key])
+        if pic:
+            card(frame, pic, scene.get("ten_anh") or scene["anh_thuc"], FONT)
+        elif not hands:
+            people, xs = cast(scene), spots(scene)
+            at = xs[people.index(who)] if who in people else 360
+            size, y = 160, 340
+            if scene.get("tuong_tac") == "dua_do" and len(people) > 1:
+                to = xs[(people.index(who) + 1) % len(people)] if who in people else xs[-1]
+                at, y = at + (to - at) * min(1, t / dur * 1.6), 880
+            prop = icon.resize((size, max(1, size * icon.height // icon.width)))
+            frame.paste(prop, (int(max(0, min(720 - size, at - size / 2))), y), prop)
         d = ImageDraw.Draw(frame)
         mood = scene.get("mood")
         for k in range(4):
@@ -164,7 +180,7 @@ Tên sản phẩm: {p['ten']}
 Thông tin: {p.get('mo_ta') or 'không có'}
 Chỉ dùng thông tin trên. Không bịa công dụng, giá, khuyến mãi, chứng nhận; không hứa chữa bệnh; không nói "tốt nhất".
 10-12 cảnh, tổng 200-230 từ, cảnh cuối mời xem sản phẩm.
-Câu đầu tiên dưới 12 từ, đánh trúng nỗi phiền quen thuộc hoặc gây tò mò, không chào hỏi. Mỗi câu ngắn, như đang nói chuyện. Giữa video có một cú bất ngờ, câu cuối là một câu hỏi để người xem bình luận.\nTrả về JSON: [{{"title":"","hashtags":"","scenes":[{{"text":"","emoji":["1 đồ vật"],"bg":"phongtam|bep|phongngu|ngoaitroi|toasang","shot":"nhanvat|canh","pose":"noi|vui|nghi|cam|buon","mood":"vui|buon|soc|thuong","san_pham":false}}]}}]
+Câu đầu tiên dưới 12 từ, đánh trúng nỗi phiền quen thuộc hoặc gây tò mò, không chào hỏi. Mỗi câu ngắn, như đang nói chuyện. Giữa video có một cú bất ngờ, câu cuối là một câu hỏi để người xem bình luận.\nViết thành hội thoại giữa 2-3 nhân vật (nam, nu, ba là bà, be là em bé): nguoi là người nói, text là lời của người đó, cung là người đang nghe và đối đáp. Xưng hô tự nhiên.\nKhi nhắc vật, cây, món ăn, con vật cụ thể: anh_thuc là tên bài Wikipedia tiếng Anh hoặc tên khoa học (rau diếp cá: Houttuynia cordata), ten_anh là tên tiếng Việt. Cảnh khác để trống.\nTrả về JSON: [{{"title":"","hashtags":"","scenes":[{{"text":"","emoji":["1 đồ vật"],"bg":"phongtam|bep|phongngu|ngoaitroi|toasang","shot":"nhanvat|canh","pose":"noi|vui|nghi|cam|buon","mood":"vui|buon|soc|thuong","nguoi":"nam|nu|ba|be","cung":["nhân vật khác trong cảnh"],"phan_ung":"vui|buon|soc|thuong","tuong_tac":"noi|dua_do|dap_tay","anh_thuc":"","ten_anh":"","san_pham":false}}]}}]
 san_pham=true ở các cảnh nhắc đến sản phẩm (dùng shot canh hoặc pose cam).""")[0]
 
 def add_music(name, count, out):

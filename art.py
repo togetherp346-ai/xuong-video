@@ -48,6 +48,8 @@ def character(d, who, pose, mood, mouth, blink):
     for x in (620, 820):
         limb(d, [(x, 1750), (x, 2250)], "#c9ced8", 150)
         d.ellipse([x - 110, 2220, x + 110, 2340], fill=LINE)
+    if who == "ba":
+        d.ellipse([620, 520, 820, 720], fill=hair)
     if who == "nu":
         d.rounded_rectangle([450, 650, 990, 1380], 250, fill=hair)
     d.rounded_rectangle([660, 1100, 780, 1300], 40, fill="#d99c74")
@@ -78,6 +80,10 @@ def character(d, who, pose, mood, mouth, blink):
         lift = 40 if mood == "soc" else 0
         d.line([(x - 50, 875 - lift + tilt), (x + 50, 875 - lift - tilt)], fill=LINE, width=18)
         d.ellipse([x - 90 if x < 720 else x + 20, 990, x - 20 if x < 720 else x + 90, 1035], fill="#e98f7c")
+    if who == "ba":
+        for x in (625, 815):
+            d.ellipse([x - 65, 880, x + 65, 1005], outline=LINE, width=12)
+        d.line([(690, 930), (750, 930)], fill=LINE, width=12)
     d.line([(720, 950), (705, 1015), (735, 1018)], fill="#b9775a", width=12)
     if mouth:
         d.ellipse([665, 1045, 775, 1120], fill="#7a2a28")
