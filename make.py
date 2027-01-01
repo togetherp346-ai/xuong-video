@@ -23,7 +23,7 @@ def trends():
 def scripts(topics):
     prompt = """Bạn viết kịch bản video TikTok hoạt hình tiếng Việt, kiểu mẹo đời sống: mở đầu bằng một tình huống
 "bạn có hay..." gây tò mò, vạch ra vấn đề, đưa giải pháp, kết bằng lời kêu gọi bình luận. Giọng gần gũi, hài nhẹ.
-Từ các xu hướng hôm nay bên dưới, chọn 5 chủ đề khác nhau. Bỏ qua chính trị, tai nạn, tội phạm, người qua đời,
+Từ các xu hướng hôm nay bên dưới, chọn 2 chủ đề khác nhau. Bỏ qua chính trị, tai nạn, tội phạm, người qua đời,
 đời tư cá nhân. Nếu không đủ, dùng mẹo đời sống đúng mùa. Chỉ nêu sự kiện có trong tiêu đề tin, không bịa số liệu.
 shot canh là cận cảnh hai tay cầm đồ vật, dùng xen kẽ; đổi pose và bối cảnh hợp lời đọc.
 Mỗi video 10-12 cảnh, tổng lời đọc 200-230 từ (khoảng 60 giây).
@@ -40,7 +40,7 @@ def ask(prompt):
         try:
             r = get(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent", body,
                     {"Content-Type": "application/json", "x-goog-api-key": os.environ["GEMINI_API_KEY"]})
-            return json.loads(json.loads(r)["candidates"][0]["content"]["parts"][0]["text"])[:5]
+            return json.loads(json.loads(r)["candidates"][0]["content"]["parts"][0]["text"])
         except Exception as e:
             print("Lỗi Gemini:", e)
             time.sleep(30 * (attempt + 1))
@@ -168,7 +168,7 @@ def main():
     os.makedirs("tmp", exist_ok=True); os.makedirs("site/v", exist_ok=True)
     done = []
     try:
-        for i, v in enumerate(scripts(trends())):
+        for i, v in enumerate(scripts(trends())[:2]):
             try:
                 d = build(v, f"xuhuong{i+1}", VOICES[i % 2])
                 done.append({**d, "topic": "XU HƯỚNG: " + v["topic"]})
@@ -181,7 +181,7 @@ def main():
     except FileNotFoundError:
         count = {}
     queue = sorted(products(), key=lambda r: count.get(r["ten"], 0))
-    for i, p in enumerate(queue[:5]):
+    for i, p in enumerate(queue[:2]):
         try:
             pic = ImageOps.exif_transpose(Image.open("sanpham/" + p["anh"].strip())).convert("RGBA")
             pic = ImageOps.contain(pic, (800, 800))
