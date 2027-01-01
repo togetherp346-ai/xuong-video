@@ -10,11 +10,11 @@ article{background:var(--card);padding:12px;border-radius:18px;box-shadow:0 4px 
 a,button{display:inline-block;margin:4px 6px 0 0;padding:9px 14px;border:0;border-radius:99px;background:#c4633c;color:#fff;font:inherit;text-decoration:none;cursor:pointer}
 nav button{opacity:.5}nav button.on{opacity:1}small{font-weight:700;color:#c4633c}
 </style>
-<h1>🎬 Xưởng video mỗi ngày</h1><p id="date">Đang tải…</p>
+<h1>🎬 Xưởng video mỗi ngày</h1><p><a href="them.html">➕ Quản lý sản phẩm</a></p><p id="date">Đang tải…</p>
 <nav><button class="on" data-f="">Tất cả</button><button data-f="XU HƯỚNG">🔥 Xu hướng</button><button data-f="QUẢNG CÁO">🛍 Sản phẩm</button></nav><div id="list"></div>
 <script>
 fetch("data.json?"+Date.now()).then(r=>r.json()).then(d=>{
-  date.textContent="Video ngày "+d.date+" · "+d.videos.length+" video. Xem lại trước khi đăng.";
+  date.textContent="Cập nhật "+d.date+" · "+d.videos.length+" video. Xem lại trước khi đăng.";
   for(const v of d.videos){
     const a=document.createElement("article"),url=v.file+"?"+Date.now();
     a.dataset.t=v.topic;

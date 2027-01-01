@@ -1,0 +1,77 @@
+<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quản lý sản phẩm</title>
+<style>
+:root{color-scheme:light dark}body{font-family:system-ui;max-width:600px;margin:auto;padding:16px}
+input,textarea,button{font:inherit;padding:9px;margin:4px 0;box-sizing:border-box}input,textarea{width:100%}
+button{background:#c4633c;color:#fff;border:0;border-radius:8px}li{margin:10px 0}li input{width:70px}
+</style>
+<a href="./">← Về trang video</a><h1>Quản lý sản phẩm</h1>
+<input id="tk" type="password" placeholder="Token GitHub (chỉ lưu trên máy này)"><button id="load">Kết nối</button> <button id="out">Xoá token</button>
+<h2>Thêm sản phẩm</h2>
+<input id="ten" placeholder="Tên sản phẩm"><textarea id="mota" placeholder="Đặc điểm thật của sản phẩm"></textarea>
+<input id="tt" type="number" min="1" placeholder="Thứ tự (số nhỏ làm trước)"><input id="anh" type="file" accept="image/*"><button id="add">Đăng sản phẩm</button>
+<p id="msg"></p><h2>Danh sách</h2><ul id="ds"></ul>
+<script>
+const owner=location.hostname.split(".")[0],repo=location.pathname.split("/")[1];
+const api=`https://api.github.com/repos/${owner}/${repo}/contents/sanpham/`;
+let rows=[],sha;
+tk.value=localStorage.getItem("tk")||"";
+const say=t=>msg.textContent=t;
+async function gh(path,method="GET",body){
+  const r=await fetch(api+path,{method,cache:"no-store",headers:{Authorization:"Bearer "+tk.value.trim(),Accept:"application/vnd.github+json"},body:body&&JSON.stringify(body)});
+  if(!r.ok)throw Error("GitHub báo lỗi "+r.status);
+  return r.json();
+}
+const b64=t=>btoa(Array.from(new TextEncoder().encode(t),c=>String.fromCharCode(c)).join(""));
+function parse(t){
+  const out=[[""]];let q=false;
+  for(let i=0;i<t.length;i++){const c=t[i],r=out[out.length-1];
+    if(c=='"'){if(q&&t[i+1]=='"'){r[r.length-1]+='"';i++}else q=!q}
+    else if(!q&&(c==","||c==";"&&t.split("\n")[0].includes(";")))r.push("");
+    else if(!q&&c=="\n")out.push([""]);
+    else if(c!="\r")r[r.length-1]+=c}
+  const head=out.shift();
+  return out.filter(r=>r.length>1).map(r=>Object.fromEntries(head.map((h,i)=>[h,r[i]||""])));
+}
+async function load(){
+  const f=await gh("danhsach.csv");sha=f.sha;
+  rows=parse(new TextDecoder().decode(Uint8Array.from(atob(f.content.replace(/\n/g,"")),c=>c.charCodeAt(0))).replace(/^\uFEFF/,""));
+  localStorage.setItem("tk",tk.value);draw();
+}
+async function save(){
+  rows.sort((a,b)=>(+a.thu_tu||1e6)-(+b.thu_tu||1e6));
+  const cell=v=>'"'+String(v||"").replace(/[\r\n]+/g," ").replace(/"/g,'""')+'"';
+  const text="thu_tu,ten,anh,mo_ta\n"+rows.map(r=>[r.thu_tu,r.ten,r.anh,r.mo_ta].map(cell).join(",")).join("\n")+"\n";
+  sha=(await gh("danhsach.csv","PUT",{message:"Cap nhat san pham",content:b64(text),sha})).content.sha;
+  draw();
+}
+function draw(){
+  ds.replaceChildren(...rows.map((r,i)=>{
+    const li=document.createElement("li"),n=document.createElement("input"),x=document.createElement("button");
+    n.type="number";n.value=r.thu_tu;n.onchange=()=>run(async()=>{r.thu_tu=n.value;await save()});
+    x.textContent="Xoá";x.onclick=()=>{if(confirm("Xoá "+r.ten+"?"))run(async()=>{rows.splice(i,1);await save()})};
+    li.append(n," "+r.ten+" ",x);return li}));
+}
+async function run(fn){
+  add.disabled=true;say("Đang xử lý…");
+  try{await fn();say("✅ Xong")}catch(e){say("❌ "+e.message+". Bấm Kết nối rồi thử lại.")}
+  add.disabled=false;
+}
+load_=()=>run(load);
+document.getElementById("load").onclick=load_;
+out.onclick=()=>{localStorage.removeItem("tk");tk.value="";say("Đã xoá token")};
+add.onclick=()=>run(async()=>{
+  const file=anh.files[0];
+  if(!ten.value.trim()||!file)throw Error("Cần tên và ảnh");
+  const img=await createImageBitmap(file),k=Math.min(1,1200/Math.max(img.width,img.height)),c=document.createElement("canvas");
+  c.width=img.width*k;c.height=img.height*k;const g=c.getContext("2d");
+  g.fillStyle="#fff";g.fillRect(0,0,c.width,c.height);g.drawImage(img,0,0,c.width,c.height);
+  await load();
+  if(rows.some(r=>r.ten==ten.value.trim()))throw Error("Tên này đã có");
+  const name="sp-"+Date.now()+".jpg";
+  await gh(name,"PUT",{message:"Them anh",content:c.toDataURL("image/jpeg",.9).split(",")[1]});
+  rows.push({thu_tu:tt.value,ten:ten.value.trim(),anh:name,mo_ta:mota.value});
+  await save();ten.value=mota.value=tt.value=anh.value="";
+});
+if(tk.value)load_();
+</script></html>

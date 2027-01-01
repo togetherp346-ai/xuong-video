@@ -217,6 +217,31 @@ def add_music(name, count, out):
     subprocess.run(["ffmpeg", "-y", "-v", "error", *inputs, "-filter_complex", mix, "-map", "0:v", "-map", "[a]",
                     "-c:v", "copy", "-c:a", "aac", "-movflags", "+faststart", out], check=True)
 
+NOW = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=7)))
+STAMP = NOW.strftime("%Y%m%d%H%M")
+
+def previous():
+    try:
+        owner, repo = os.environ["GITHUB_REPOSITORY"].split("/")
+        base = f"https://{owner}.github.io/{repo}/"
+        kept = []
+        stamps = []
+        for v in json.loads(get(base + "data.json?" + STAMP))["videos"]:
+            stamp = v["file"][2:14]
+            if stamp not in stamps:
+                stamps.append(stamp)
+            if len(stamps) > 3:
+                break
+            try:
+                open("site/" + v["file"], "wb").write(get(base + v["file"]))
+                kept.append(v)
+            except Exception as e:
+                print("Không giữ được", v["file"], e)
+        return kept
+    except Exception as e:
+        print("Chưa có video cũ:", e)
+        return []
+
 def build(v, name, voice, img=None):
     for who, hair in (("nam", "#3b2418"), ("nu", "#2c1a14")):
         art.WHO[who] = (hair, random.choice(["#3f6fa8", "#d9668a", "#5c9e76", "#d9763c", "#8b66b0"]))
@@ -227,7 +252,7 @@ def build(v, name, voice, img=None):
         render(sc, voice, f"tmp/{name}_{j}.mp4")
         parts.append(f"file '{name}_{j}.mp4'")
     open("tmp/list.txt", "w").write("\n".join(parts))
-    path = f"v/{name}.mp4"
+    path = f"v/{STAMP}-{name}.mp4"
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-i", "tmp/list.txt", "-c", "copy",
                     "-movflags", "+faststart", "tmp/raw.mp4"], check=True)
     add_music(name, len(v["scenes"]), "site/" + path)
@@ -237,8 +262,9 @@ def build(v, name, voice, img=None):
 def main():
     os.makedirs("tmp", exist_ok=True); os.makedirs("site/v", exist_ok=True)
     done = []
+    old = previous()
     try:
-        for i, v in enumerate(scripts(trends())[:2]):
+        for i, v in enumerate(scripts(trends() + ["KHÔNG làm lại các chủ đề này: " + "; ".join(v["title"] for v in old)])[:2]):
             try:
                 d = build(v, f"xuhuong{i+1}", VOICES[i % 2])
                 done.append({**d, "topic": "XU HƯỚNG: " + v["topic"]})
@@ -266,6 +292,8 @@ def main():
         raise SystemExit("Không có video nào")
     json.dump(count, open("lich-su.json", "w", encoding="utf-8"), ensure_ascii=False)
     today = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=7))).strftime("%d/%m/%Y")
-    json.dump({"date": today, "videos": done}, open("site/data.json", "w"), ensure_ascii=False)
+    for v in done:
+        v["topic"] += NOW.strftime(" · %H:%M %d/%m")
+    json.dump({"date": today, "videos": done + old}, open("site/data.json", "w"), ensure_ascii=False)
 
 main()
